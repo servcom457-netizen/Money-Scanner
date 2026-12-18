@@ -1,0 +1,173 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (request.auth.token.email == 'masseillanglobal@gmail.com' && request.auth.token.email_verified == true)
+      );
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100 &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 200)) &&
+             data.preferredLanguage in ['en', 'fr', 'ht'] &&
+             data.saveHistoryEnabled is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidScanRecord(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.currencyCode is string && data.currencyCode.size() >= 1 && data.currencyCode.size() <= 12 &&
+             data.currencyName is string && data.currencyName.size() >= 1 && data.currencyName.size() <= 120 &&
+             data.country is string && data.country.size() >= 1 && data.country.size() <= 120 &&
+             data.denomination is string && data.denomination.size() >= 1 && data.denomination.size() <= 60 &&
+             data.seriesInfo is string && data.seriesInfo.size() <= 160 &&
+             data.outcome in ['LIKELY_AUTHENTIC', 'SUSPICIOUS', 'INCONCLUSIVE'] &&
+             data.confidencePercent is int && data.confidencePercent >= 0 && data.confidencePercent <= 100 &&
+             data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 2500 &&
+             data.limitationsNote is string && data.limitationsNote.size() >= 1 && data.limitationsNote.size() <= 1200 &&
+             data.imageQualityNote is string && data.imageQualityNote.size() <= 600 &&
+             data.findings is list && data.findings.size() <= 25 && (data.findings.size() == 0 || data.findings[0] is map) &&
+             data.inconsistencies is list && data.inconsistencies.size() <= 20 && (data.inconsistencies.size() == 0 || data.inconsistencies[0] is string) &&
+             data.manualChecks is list && data.manualChecks.size() <= 20 && (data.manualChecks.size() == 0 || data.manualChecks[0] is string) &&
+             data.hasFrontImage is bool &&
+             data.hasBackImage is bool &&
+             data.modelUsed is string && data.modelUsed.size() >= 1 && data.modelUsed.size() <= 80 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidCurrencyReference(data) {
+      return data.code is string && data.code.size() >= 2 && data.code.size() <= 10 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+             data.country is string && data.country.size() >= 1 && data.country.size() <= 120 &&
+             data.issuingAuthority is string && data.issuingAuthority.size() >= 1 && data.issuingAuthority.size() <= 180 &&
+             data.officialGuideUrl is string && data.officialGuideUrl.size() <= 300 &&
+             data.denominations is list && data.denominations.size() >= 1 && data.denominations.size() <= 25 && data.denominations[0] is string &&
+             data.seriesNotes is string && data.seriesNotes.size() >= 1 && data.seriesNotes.size() <= 800 &&
+             data.visibleFeatures is list && data.visibleFeatures.size() >= 1 && data.visibleFeatures.size() <= 25 && data.visibleFeatures[0] is string &&
+             data.physicalTestsRequired is list && data.physicalTestsRequired.size() >= 1 && data.physicalTestsRequired.size() <= 15 && data.physicalTestsRequired[0] is string &&
+             data.region is string && data.region.size() >= 1 && data.region.size() <= 80 &&
+             data.active is bool &&
+             data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /admins/{adminId} {
+      allow get: if isSignedIn() && request.auth.uid == adminId;
+      allow list, create, update, delete: if false;
+    }
+
+    match /users/{userId} {
+      allow get, list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'preferredLanguage', 'saveHistoryEnabled', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'preferredLanguage', 'saveHistoryEnabled', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'preferredLanguage', 'saveHistoryEnabled', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /scans/{scanId} {
+        allow get: if isOwner(userId) && isValidId(scanId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(scanId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'currencyCode', 'currencyName', 'country', 'denomination', 'seriesInfo',
+                           'outcome', 'confidencePercent', 'summary', 'limitationsNote', 'imageQualityNote',
+                           'findings', 'inconsistencies', 'manualChecks', 'hasFrontImage', 'hasBackImage',
+                           'modelUsed', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'currencyCode', 'currencyName', 'country', 'denomination', 'seriesInfo',
+                           'outcome', 'confidencePercent', 'summary', 'limitationsNote', 'imageQualityNote',
+                           'findings', 'inconsistencies', 'manualChecks', 'hasFrontImage', 'hasBackImage',
+                           'modelUsed', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidScanRecord(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(scanId) &&
+                         isValidScanRecord(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().outcome == existing().outcome &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['summary', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(scanId);
+      }
+    }
+
+    match /currencies/{currencyCode} {
+      allow get: if isSignedIn() && isValidId(currencyCode) && (existing().active == true || isAdmin());
+      allow list: if isSignedIn() && (existing().active == true || isAdmin());
+
+      allow create: if isAdmin() &&
+                       isValidId(currencyCode) &&
+                       incoming().createdBy == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'code', 'name', 'country', 'issuingAuthority', 'officialGuideUrl',
+                         'denominations', 'seriesNotes', 'visibleFeatures', 'physicalTestsRequired',
+                         'region', 'active', 'createdBy', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'code', 'name', 'country', 'issuingAuthority', 'officialGuideUrl',
+                         'denominations', 'seriesNotes', 'visibleFeatures', 'physicalTestsRequired',
+                         'region', 'active', 'createdBy', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidCurrencyReference(incoming());
+
+      allow update: if isAdmin() &&
+                       isValidId(currencyCode) &&
+                       isValidCurrencyReference(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().createdBy == existing().createdBy &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'name', 'country', 'issuingAuthority', 'officialGuideUrl',
+                         'denominations', 'seriesNotes', 'visibleFeatures', 'physicalTestsRequired',
+                         'region', 'active', 'updatedAt'
+                       ]);
+
+      allow delete: if isAdmin() && isValidId(currencyCode);
+    }
+  }
+}

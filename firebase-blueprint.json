@@ -1,0 +1,91 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile and localized app preferences.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the user." },
+        "displayName": { "type": "string", "description": "Display name of the user." },
+        "email": { "type": "string", "description": "Email address from Google Sign-In." },
+        "preferredLanguage": { "type": "string", "enum": ["en", "fr", "ht"], "description": "Selected UI language code." },
+        "saveHistoryEnabled": { "type": "boolean", "description": "Whether scan reports are saved to Firestore history." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on last update (FieldValue.serverTimestamp())." }
+      },
+      "required": ["userId", "displayName", "preferredLanguage", "saveHistoryEnabled", "createdAt", "updatedAt"]
+    },
+    "ScanRecord": {
+      "title": "ScanRecord",
+      "description": "Banknote inspection report produced by Gemini Vision analysis.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "currencyCode": { "type": "string", "description": "ISO 4217 currency code or UNKNOWN." },
+        "currencyName": { "type": "string", "description": "Identified currency name." },
+        "country": { "type": "string", "description": "Issuing country or territory." },
+        "denomination": { "type": "string", "description": "Identified face value." },
+        "seriesInfo": { "type": "string", "description": "Visible series or issue year." },
+        "outcome": { "type": "string", "enum": ["LIKELY_AUTHENTIC", "SUSPICIOUS", "INCONCLUSIVE"], "description": "Overall visual assessment outcome." },
+        "confidencePercent": { "type": "integer", "description": "Overall confidence percentage (0-100)." },
+        "summary": { "type": "string", "description": "Concise summary of visual findings." },
+        "limitationsNote": { "type": "string", "description": "Explicit note distinguishing photo inspection from UV/IR/magnetic/tactile physical tests." },
+        "imageQualityNote": { "type": "string", "description": "Assessment of lighting, focus, and framing." },
+        "findings": { "type": "array", "description": "Structured list of visible security and design observations with confidence levels." },
+        "inconsistencies": { "type": "array", "description": "Detected visual anomalies or suspicious indicators." },
+        "manualChecks": { "type": "array", "description": "Country-specific physical security checks recommended to the user." },
+        "hasFrontImage": { "type": "boolean", "description": "Whether a front image was analyzed." },
+        "hasBackImage": { "type": "boolean", "description": "Whether a back image was analyzed." },
+        "modelUsed": { "type": "string", "description": "Gemini model identifier used for analysis." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update (FieldValue.serverTimestamp())." }
+      },
+      "required": [
+        "userId", "currencyCode", "currencyName", "country", "denomination", "seriesInfo",
+        "outcome", "confidencePercent", "summary", "limitationsNote", "imageQualityNote",
+        "findings", "inconsistencies", "manualChecks", "hasFrontImage", "hasBackImage",
+        "modelUsed", "createdAt", "updatedAt"
+      ]
+    },
+    "CurrencyReference": {
+      "title": "CurrencyReference",
+      "description": "Verified official central bank banknote reference entry.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "description": "ISO 4217 currency code." },
+        "name": { "type": "string", "description": "Official currency name." },
+        "country": { "type": "string", "description": "Issuing country or union." },
+        "issuingAuthority": { "type": "string", "description": "Official central bank or monetary authority." },
+        "officialGuideUrl": { "type": "string", "description": "Official central bank security guide URL." },
+        "denominations": { "type": "array", "description": "List of circulating denominations." },
+        "seriesNotes": { "type": "string", "description": "Verified series details and substrate info." },
+        "visibleFeatures": { "type": "array", "description": "Verified visual security features inspectable by eye or camera." },
+        "physicalTestsRequired": { "type": "array", "description": "Physical tests (UV, IR, magnetic, tactile) not verifiable via camera." },
+        "region": { "type": "string", "description": "Geographic region." },
+        "active": { "type": "boolean", "description": "Whether the currency entry is active in the catalog." },
+        "createdBy": { "type": "string", "description": "Admin UID who added or updated the record." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update (FieldValue.serverTimestamp())." }
+      },
+      "required": [
+        "code", "name", "country", "issuingAuthority", "officialGuideUrl",
+        "denominations", "seriesNotes", "visibleFeatures", "physicalTestsRequired",
+        "region", "active", "createdBy", "createdAt", "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile and language/privacy settings."
+    },
+    "/users/{userId}/scans/{scanId}": {
+      "schema": { "$ref": "#/entities/ScanRecord" },
+      "description": "User-scoped banknote scan reports."
+    },
+    "/currencies/{currencyCode}": {
+      "schema": { "$ref": "#/entities/CurrencyReference" },
+      "description": "Expandable central bank banknote security reference catalog managed by admins."
+    }
+  }
+}
